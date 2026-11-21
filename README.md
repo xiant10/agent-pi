@@ -321,6 +321,10 @@ transport behavior; it is not a production model benchmark. The generic-mode ben
 
 Progress architecture, lifecycle, client integration, and measurement limits: [docs/progress.md](docs/progress.md).
 
+## Contact
+
+Questions, feedback or commercial enquiries: [hi@tacten.ai](mailto:hi@tacten.ai).
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
