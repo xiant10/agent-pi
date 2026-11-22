@@ -5,9 +5,10 @@ For coding agents working in this repo. The agent harness on pi-durable, in Type
 ## Build and test
 
 ```bash
-npm ci
-npm run check        # tsc
-npm test             # vitest
+make deps      # npm ci
+make lint      # tsc
+make test      # vitest; needs nothing running
+make ci        # what CI runs
 node --disable-warning=ExperimentalWarning ../contracts/docs/conformance.ts agent-pi   # from the workspace: contracts/agent and contracts/docs
 ```
 

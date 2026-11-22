@@ -1,7 +1,8 @@
 name: test
 
-# Builds and tests every push to main and every pull request. GitHub sets CI, so
-# a test that needs the database fails here instead of skipping.
+# Builds and tests every push to main and every pull request with make ci, the
+# same target a person runs. GitHub sets CI, so a test that needs the database
+# fails here instead of skipping.
 on:
   push:
     branches: ["main"]
@@ -17,6 +18,5 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
+      - run: make deps
+      - run: make ci
