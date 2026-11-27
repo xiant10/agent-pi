@@ -66,7 +66,7 @@ async function gateway(tok, method, params) {
 }
 
 const tag = Date.now().toString(36).toUpperCase(), marker = 'ACME-' + tag;
-const off = 'work_list', skillOff = 'weather';
+const off = 'work_search', skillOff = 'weather';
 const path = '/v1/admin/agents/assistant/config';
 const acmeAdmin = await token('sample-acme-admin', 'ten_sample-acme');
 const acme = await token('sample-member', 'ten_sample-acme'), globex = await token('sample-multi', 'ten_sample-globex');

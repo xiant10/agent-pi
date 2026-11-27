@@ -51,7 +51,7 @@
 			"model": "smart",
 			"thinkingLevel": "${CHAT_THINKING:-off}",
 			"maxActiveTools": 40,
-			"alwaysOnTools": ["collab:work_list", "knowledge:knowledge_sets"],
+			"alwaysOnTools": ["collab:work_search", "knowledge:knowledge_sets"],
 			"preload": { "maxTools": 4, "minScore": 4 }
 		},
 		"voice": {
