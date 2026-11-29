@@ -506,7 +506,7 @@ function parseModel(r: Reader, value: unknown, at: string): ModelConfig {
 		baseUrl: r.string(m.baseUrl, `${at}.baseUrl`),
 		...(providerId === undefined ? {} : { providerId }),
 		...(apiKeyEnv === undefined ? {} : { apiKeyEnv }),
-		api: r.oneOf(m.api, `${at}.api`, ["responses", "chat-completions"] as const, "chat-completions"),
+		api: r.oneOf(m.api, `${at}.api`, ["responses", "chat-completions", "anthropic-messages"] as const, "chat-completions"),
 		reasoning: r.boolean(m.reasoning, `${at}.reasoning`, false),
 		...(contextWindow === undefined ? {} : { contextWindow }),
 		...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),

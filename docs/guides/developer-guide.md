@@ -149,7 +149,7 @@ as strings from substitution; lists may be comma-separated strings. `AGENT_CONFI
 | `storage` | `sqlite`, `<agent>.sqlite` | Each agent needs its own file. `{ "kind": "memory" }` for throwaway runs |
 | `plugins` | `[]` | `{ use, options }` entries, run in order. `use` names a plugin of the runtime's catalog; an unknown name or bad option stops startup |
 | `auth` | required | `kind: "jwt"` (`algorithms`, `jwksUrl` or `publicKeyFiles` or `hmacSecret`, `issuer`, `audience`, `requiredScopes`, `userClaim`, `nameClaim`, `tenantClaim`, `clockToleranceSec`, `requireExp`, `maxTokenAgeSec`) or `kind: "static"` with `tokens` as a JSON map of token to user id (development only) |
-| `models.<name>` | at least one | `provider`: `anthropic`, `openai`, or `openai-compatible` (`baseUrl`, `apiKeyEnv`, `api`: `chat-completions` or `responses`, `reasoning`, `contextWindow`, `maxOutputTokens`, `providerId`). Models of one `providerId` must share `baseUrl`, `api`, and `apiKeyEnv` |
+| `models.<name>` | at least one | `provider`: `anthropic`, `openai`, or `openai-compatible` (`baseUrl`, `apiKeyEnv`, `api`: `chat-completions`, `responses` or `anthropic-messages`, `reasoning`, `contextWindow`, `maxOutputTokens`, `providerId`). Models of one `providerId` must share `baseUrl`, `api`, and `apiKeyEnv`. See [Claude through a gateway](#claude-through-a-gateway) |
 | `profiles.<name>` | at least one | See [Prompts and profiles](#prompts-and-profiles) |
 | `defaultProfile` | first profile | Used when `session.create` names none |
 | `instructions` | `[]` | `{ name, file, tag }` system prompt sections, in order; `tag: true` (default) wraps them in `<name>` |
@@ -164,6 +164,27 @@ as strings from substitution; lists may be comma-separated strings. `AGENT_CONFI
 
 Keep secrets in the environment, never in the JSON: `apiKeyEnv` names the variable holding a model key, and
 `${VAR}` brings in everything else.
+
+
+### Claude through a gateway
+
+A gateway that also serves Anthropic's Messages API, as `ai-gateway` does at `/v1/messages`, takes Claude calls with nothing lost in translation: signed thinking across tool rounds, prompt caching and cache usage. Give the model entry `"api": "anthropic-messages"` and the same `baseUrl` as the gateway's Chat Completions entries; agent-pi drops the trailing `/v1`, because Anthropic's SDK adds `/v1/messages` itself. The key goes as `x-api-key`. Entries of one `providerId` share an `api`, so give the Messages entries their own `providerId`.
+
+```json
+"models": {
+	"claude": {
+		"provider": "openai-compatible",
+		"providerId": "gateway-messages",
+		"api": "anthropic-messages",
+		"modelId": "claude-haiku-5-5",
+		"baseUrl": "https://gateway.internal/v1",
+		"apiKeyEnv": "LLM_API_KEY",
+		"identityHeaders": "gateway"
+	}
+}
+```
+
+The gateway's alias names no model pi-ai knows, so agent-pi describes it as a current Claude model: adaptive thinking with an effort for thinking levels above `off`, and no thinking settings at all at `off` (Claude 5.5 models refuse an explicit "disabled"). `durable.stream.cacheRetention` sets the cache breakpoints on the system prompt, the tools and the newest message: `short` (the default) is ephemeral, `long` asks for an hour, `none` sends none. Session usage counts cache reads and writes apart, in `cacheRead` and `cacheWrite`, and `totalTokens` includes them. agent-pi sends no `anthropic-beta` flags on these entries.
 
 ## Prompts and profiles
 
