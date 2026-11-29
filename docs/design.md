@@ -404,3 +404,4 @@ Paths are under `packages/agent-pi/src/` unless noted.
 - A metrics endpoint (time to first token, run duration, tool latency per server). Logs carry request timings today.
 - Per-tenant rate limits beyond the per-user and global run limits.
 - An MCP tool schema cache on disk, so tools of a server that is down at startup are still listed.
+- The `archive` capability (the workspace's `contracts/sessions/`), which `agent-ti` has. It waits for pi-durable: version 1.4.0 can't delete a conversation, which the archive's lifecycle feed needs a harness to do, and has no hook inside its commits. When it can delete, agent-pi will ship from its durable entries with a cursor per session that moves only after t10-sessions stores a record, so a crash loses nothing. Until then an `archive` section in `agent.json` is ignored, the manifest doesn't list `archive`, and an agent-pi replica can't be removed without losing its sessions, as before (decided Nov 28, 2026).
