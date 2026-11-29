@@ -165,3 +165,19 @@ function compatibleProvider(providerId: string, group: readonly CompatibleConfig
 export function anthropicBaseUrl(baseUrl: string): string {
 	return baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
 }
+
+/** Output tokens an acknowledgement's text needs. */
+export const ACKNOWLEDGEMENT_TEXT_TOKENS = 100;
+/** Output tokens an acknowledgement on the Anthropic wire adds for thinking. */
+export const ACKNOWLEDGEMENT_THINKING_TOKENS = 1024;
+
+/**
+ * Limits for the acknowledgement call. Claude 5.5 thinks even with no thinking settings, and the thinking counts against
+ * maxTokens, so on the Anthropic wire a cap sized for the text alone can be spent before any text: the call asks for
+ * low effort and leaves room for the thinking. Qwen is told not to think.
+ */
+export function acknowledgementLimits(model: { api: string; id: string }): { maxTokens: number; reasoning?: "minimal"; samplingParams?: Record<string, unknown> } {
+	if (model.api === "anthropic-messages") return { maxTokens: ACKNOWLEDGEMENT_TEXT_TOKENS + ACKNOWLEDGEMENT_THINKING_TOKENS, reasoning: "minimal" };
+	if (model.id.toLowerCase().includes("qwen")) return { maxTokens: ACKNOWLEDGEMENT_TEXT_TOKENS, samplingParams: { enable_thinking: false } };
+	return { maxTokens: ACKNOWLEDGEMENT_TEXT_TOKENS };
+}

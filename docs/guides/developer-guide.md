@@ -186,6 +186,8 @@ A gateway that also serves Anthropic's Messages API, as `ai-gateway` does at `/v
 
 The gateway's alias names no model pi-ai knows, so agent-pi describes it as a current Claude model: adaptive thinking with an effort for thinking levels above `off`, and no thinking settings at all at `off` (Claude 5.5 models refuse an explicit "disabled"). `durable.stream.cacheRetention` sets the cache breakpoints on the system prompt, the tools and the newest message: `short` (the default) is ephemeral, `long` asks for an hour, `none` sends none. Session usage counts cache reads and writes apart, in `cacheRead` and `cacheWrite`, and `totalTokens` includes them. agent-pi sends no `anthropic-beta` flags on these entries.
 
+Claude 5.5 still thinks at `off`, and the thinking counts against the output cap. So when the `progressModel` is on this wire, the acknowledgement asks for low effort and gets 1024 more output tokens than its 100, which keeps it from spending the whole cap thinking and showing nothing.
+
 ## Prompts and profiles
 
 The system prompt is assembled in a fixed order, and providers cache it as a prefix, so earlier parts should change
