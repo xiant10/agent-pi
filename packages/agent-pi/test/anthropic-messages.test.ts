@@ -9,7 +9,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RunningAgent, startAgent } from "../src/app.ts";
-import { anthropicBaseUrl, createConfiguredModels, type ModelConfig } from "../src/agent/models.ts";
+import { ACKNOWLEDGEMENT_TEXT_TOKENS, ACKNOWLEDGEMENT_THINKING_TOKENS, acknowledgementLimits, anthropicBaseUrl, createConfiguredModels, type ModelConfig } from "../src/agent/models.ts";
 import { StaticTokenAuthenticator } from "../src/auth/static-token.ts";
 import { type AppConfig, loadConfig } from "../src/config.ts";
 import { GATEWAY_IDENTITY_HEADERS } from "../src/identity.ts";
@@ -362,5 +362,13 @@ describe("api: anthropic-messages in agent.json", () => {
 	it("loads anthropic-messages and refuses an api it doesn't know, naming the field", () => {
 		expect(loadConfig(write("anthropic-messages")).models.chat).toMatchObject({ api: "anthropic-messages" });
 		expect(() => loadConfig(write("messages"))).toThrow(/models\.chat\.api/);
+	});
+});
+
+describe("acknowledgement limits", () => {
+	it("leave room for Claude's thinking at low effort, and keep the text cap elsewhere", () => {
+		expect(acknowledgementLimits({ api: "anthropic-messages", id: "claude-haiku-5-5" })).toEqual({ maxTokens: ACKNOWLEDGEMENT_TEXT_TOKENS + ACKNOWLEDGEMENT_THINKING_TOKENS, reasoning: "minimal" });
+		expect(acknowledgementLimits({ api: "openai-completions", id: "qwen3.5-flash" })).toEqual({ maxTokens: ACKNOWLEDGEMENT_TEXT_TOKENS, samplingParams: { enable_thinking: false } });
+		expect(acknowledgementLimits({ api: "openai-completions", id: "fast" })).toEqual({ maxTokens: ACKNOWLEDGEMENT_TEXT_TOKENS });
 	});
 });

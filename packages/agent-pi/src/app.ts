@@ -18,7 +18,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { toLlmContent } from "@earendil-works/pi-mcp";
 import { coreExtension, instructionsExtension, TURNED_OFF } from "./agent/core-extension.ts";
-import { createConfiguredModels } from "./agent/models.ts";
+import { acknowledgementLimits, createConfiguredModels } from "./agent/models.ts";
 import type { Profile } from "./agent/profiles.ts";
 import { ChildSlots, SUBAGENT_PARAMETERS, SUBAGENT_SERVER, type Subagent, subagentToolName } from "./agent/subagents.ts";
 import { parkedTasks } from "./agent/parked.ts";
@@ -383,7 +383,7 @@ export async function startAgent(config: AppConfig, options: StartOptions = {}):
 			const reply = await models.completeSimple(progressModel, {
 				systemPrompt: ACKNOWLEDGEMENT_PROMPT,
 				messages: [{ role: "user", content: input.slice(0, 8000), timestamp: Date.now() }],
-			}, { signal, sessionId: providerSession, maxTokens: 100, ...(progressModel.id.toLowerCase().includes("qwen") ? { samplingParams: { enable_thinking: false } } : {}) });
+			}, { signal, sessionId: providerSession, ...acknowledgementLimits(progressModel) });
 			if (reply.stopReason === "error" || reply.stopReason === "aborted") return "";
 			return reply.content.filter(block => block.type === "text").map(block => block.text).join("").trim().slice(0, 400);
 		} }),

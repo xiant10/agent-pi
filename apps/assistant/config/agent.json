@@ -51,7 +51,7 @@
 			"model": "smart",
 			"thinkingLevel": "${CHAT_THINKING:-off}",
 			"maxActiveTools": 40,
-			"alwaysOnTools": ["collab:work_search", "knowledge:knowledge_sets"],
+			"alwaysOnTools": ["collab:work_search", "collab:work_get", "collab:work_links", "collab:work_propose", "collab:work_act", "collab:work_describe", "collab:work_activity", "collab:work_withdraw", "knowledge:knowledge_sets"],
 			"preload": { "maxTools": 4, "minScore": 4 }
 		},
 		"voice": {
@@ -59,6 +59,7 @@
 			"thinkingLevel": "off",
 			"instructionsFile": "../prompts/voice.md",
 			"maxActiveTools": 24,
+			"alwaysOnTools": ["collab:work_search", "collab:work_get", "collab:work_links", "collab:work_propose", "collab:work_act", "collab:work_describe", "collab:work_activity", "collab:work_withdraw"],
 			"preload": { "maxTools": 6, "minScore": 3 },
 			"speech": true,
 			"expert": { "model": "smart", "thinkingLevel": "${EXPERT_THINKING:-high}" }
@@ -86,7 +87,10 @@
 		"audiences": "${GRANT_AUDIENCES:-agent-pi}"
 	},
 	"mcpServers": [
-		{ "name": "collab", "transport": "http", "url": "${COLLAB_MCP_URL:-}", "auth": "grant", "prefix": "", "agentContext": true },
+		{
+			"name": "collab", "transport": "http", "url": "${COLLAB_MCP_URL:-}", "auth": "grant", "prefix": "", "agentContext": true,
+			"exclude": ["work_workflow", "work_create", "work_update", "work_comment", "work_link", "work_send", "work_advance", "work_transition", "work_accept", "work_decline", "work_claim"]
+		},
 		{ "name": "knowledge", "transport": "http", "url": "${KNOWLEDGE_MCP_URL:-}", "auth": "grant", "prefix": "", "agentContext": true },
 		{ "name": "modules", "transport": "http", "url": "${MODULES_MCP_URL:-}", "auth": "grant", "prefix": "", "agentContext": true }
 	],

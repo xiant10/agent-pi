@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "agent-pi";
 import { builtinPlugins } from "agent-pi/plugins";
@@ -54,5 +55,16 @@ describe("assistant plugins", () => {
 			const answer = await rpc(running.url, TOKENS.alice, "session.prompt", { sessionId: created.body.result!.sessionId, input: "Summarize my week" });
 			expect(answer.body.result).toMatchObject({ status: "done", text });
 		}
+	});
+
+	it("offers the work tools from the start and keeps teammate-only tools out", () => {
+		const config = loadConfig(fileURLToPath(new URL("../config/agent.json", import.meta.url)));
+		for (const profile of ["chat", "voice"]) {
+			expect(config.profiles[profile]!.alwaysOnTools).toEqual(expect.arrayContaining(["collab:work_describe", "collab:work_search", "collab:work_get", "collab:work_propose", "collab:work_act"]));
+		}
+		// collab is dropped from the loaded config without COLLAB_MCP_URL, so read the file.
+		const raw = JSON.parse(readFileSync(fileURLToPath(new URL("../config/agent.json", import.meta.url)), "utf8")) as { mcpServers: { name: string; exclude?: string[] }[] };
+		const collab = raw.mcpServers.find((server) => server.name === "collab")!;
+		expect(collab.exclude).toEqual(expect.arrayContaining(["work_create", "work_update", "work_claim", "work_accept"]));
 	});
 });
