@@ -1,0 +1,11 @@
+# Where to look when agent-pi misbehaves: read by the t10-ops add-on.
+workloads:
+  - name: agent-pi
+    summary: The Node agent harness behind the Pi Assistant; holds each conversation and calls its model and tools.
+    port: 18100
+    health: {live: /healthz, ready: /readyz}
+    logs: {format: json, ids: [requestId, sessionId, turnId, session_id, turn_id], message: event}
+    depends_on: [auth-server]
+    profiles: [light, standard, full]
+    settings: [PORT, LLM_BASE_URL, LLM_API, LLM_API_KEY, AUTH_KIND, AUTH_URL, JWT_ISSUER, JWT_AUDIENCE, AGENT_CONFIG, MODULES_MCP_URL]
+    playbooks: [session-turn-failed, model-calls-failing]
