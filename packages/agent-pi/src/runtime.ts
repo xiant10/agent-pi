@@ -22,7 +22,10 @@ export type RuntimeManifest = {
 
 const packageVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
-/** Every session of this harness supports these. Only `durable_runs` depends on configuration. */
+/**
+ * Every session of this harness supports these. Only `durable_runs` depends on configuration. `images`: every model
+ * entry is built with `input: ["text", "image"]` (`agent/models.ts`), so prompts may carry image parts.
+ */
 export function capabilitiesOf(storageKind: string, pluginMethods: readonly string[]): readonly string[] {
 	return [
 		"steer",
@@ -30,6 +33,7 @@ export function capabilitiesOf(storageKind: string, pluginMethods: readonly stri
 		"voice",
 		"retry",
 		"background_tasks",
+		"images",
 		...(storageKind === "sqlite" ? ["durable_runs"] : []),
 		...(pluginMethods.length > 0 ? ["plugin_methods"] : []),
 	];
