@@ -26,7 +26,26 @@ export type SessionInfo = {
 	readonly capabilities: readonly string[];
 	/** Why it was started: `user` unless an automation's run created it. */
 	readonly origin: { readonly trigger: string; readonly automation?: string };
+	/** Nothing has been sent to it yet. Left out once anything has been. */
+	readonly empty?: true;
 };
+
+/** The longest title a session takes from its first message, as Workbench's own. */
+const TITLE_CHARS = 60;
+
+/**
+ * The title a session takes from its first message: the first non-blank line, trimmed, cut to `TITLE_CHARS` with "…".
+ * `undefined` for a message with no text, such as pictures only.
+ */
+export function titleOf(text: string): string | undefined {
+	const line = text
+		.split("\n")
+		.map((each) => each.trim())
+		.find((each) => each !== "");
+	if (line === undefined) return undefined;
+	const chars = [...line];
+	return chars.length > TITLE_CHARS ? `${chars.slice(0, TITLE_CHARS - 1).join("")}…` : line;
+}
 
 /** How many `Agent-Request-Id` keys an owner's index remembers. A repeat older than that creates a new session. */
 const CREATE_KEYS = 200;
@@ -218,13 +237,20 @@ export class SessionStore {
 		return { sessions, ...(end < ids.length ? { nextCursor: String(end) } : {}) };
 	}
 
-	/** Note new input: the session moves to the top of its owner's list. */
-	async touch(principal: Principal, conversationId: ConversationId, context: Context): Promise<void> {
+	/**
+	 * Note new input: the session moves to the top of its owner's list, is no longer empty, and, when it has no title
+	 * or a blank one, takes one from the input's text.
+	 */
+	async touch(principal: Principal, conversationId: ConversationId, context: Context, text = ""): Promise<void> {
 		const current = await this.#harness.snapshot(SessionDoc, conversationId, context);
 		if (current === undefined || current.transient === true || current.parent !== undefined) return;
 		await this.#harness.commit(async (tx) => {
 			const session = await tx.doc(SessionDoc, conversationId);
 			session.lastActiveAt = Date.now();
+			session.started = true;
+			const title = titleOf(text);
+			const had = session.metadata?.title;
+			if (title !== undefined && (typeof had !== "string" || had.trim() === "")) session.metadata = { ...session.metadata, title };
 			if (session.transient === true || session.parent !== undefined) return;
 			const index = await tx.doc(UserSessionsDoc, ownerKey(principal), null);
 			const at = index.sessions.indexOf(conversationId);
@@ -345,6 +371,8 @@ export class SessionStore {
 			...(session.metadata === undefined ? {} : { metadata: session.metadata }),
 			capabilities: this.#capabilities,
 			origin: { trigger: session.trigger ?? "user", ...(session.automation === undefined ? {} : { automation: session.automation }) },
+			// A session from before `started` had input when its last activity is after its creation.
+			...(session.started !== true && (session.lastActiveAt ?? session.createdAt) === session.createdAt ? { empty: true as const } : {}),
 		};
 	}
 }

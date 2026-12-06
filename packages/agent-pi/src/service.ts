@@ -512,7 +512,8 @@ export class AgentService {
 			throw error;
 		}
 		// Only the order of the session list. The input is in, so a failure here must not read as its failure.
-		await this.#deps.store.touch(principal, conversation.id, context).catch((error: unknown) => {
+		const text = typeof content === "string" ? content : content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+		await this.#deps.store.touch(principal, conversation.id, context, text).catch((error: unknown) => {
 			this.#deps.log.warn("session.touch_failed", { sessionId, error: String(error) });
 		});
 		return admitted;

@@ -90,6 +90,44 @@ describe("auth and ownership", () => {
 	});
 });
 
+describe("conversation titles", () => {
+	type Listed = { sessionId: string; empty?: true; metadata?: { title?: string; pinned?: boolean } };
+	const listed = async (sessionId: string) => ((await rpc(running!.url, TOKENS.alice, "session.list")).body.result!.sessions as Listed[]).find((s) => s.sessionId === sessionId);
+
+	it("a session is empty until its first message, which titles it", async () => {
+		running = await startTestAgent();
+		running.faux.setResponses([fauxAssistantMessage([fauxText("Sixteen.")]), fauxAssistantMessage([fauxText("Ok.")])]);
+		const created = await rpc(running.url, TOKENS.alice, "session.create");
+		expect(created.body.result).toMatchObject({ empty: true });
+		const sessionId = created.body.result!.sessionId as string;
+		expect(await listed(sessionId)).toMatchObject({ empty: true });
+		await rpc(running.url, TOKENS.alice, "session.prompt", { sessionId, input: "\n  How many tasks do I have?  \nPer status, please." });
+		const after = await listed(sessionId);
+		expect(after?.empty).toBeUndefined();
+		expect(after?.metadata?.title).toBe("How many tasks do I have?");
+		expect((await rpc(running.url, TOKENS.alice, "session.get", { sessionId })).body.result).not.toHaveProperty("empty");
+		// A later message keeps it.
+		await rpc(running.url, TOKENS.alice, "session.prompt", { sessionId, input: "Something else" });
+		expect((await listed(sessionId))?.metadata?.title).toBe("How many tasks do I have?");
+	});
+
+	it("a given title stays, a blank one is replaced, and a long line is cut", async () => {
+		running = await startTestAgent();
+		running.faux.setResponses([fauxAssistantMessage([fauxText("a")]), fauxAssistantMessage([fauxText("b")]), fauxAssistantMessage([fauxText("c")])]);
+		const given = (await rpc(running.url, TOKENS.alice, "session.create", { metadata: { title: "Refund limit" } })).body.result!.sessionId as string;
+		await rpc(running.url, TOKENS.alice, "session.prompt", { sessionId: given, input: "Hello" });
+		expect((await listed(given))?.metadata?.title).toBe("Refund limit");
+		const blank = (await rpc(running.url, TOKENS.alice, "session.create", { metadata: { title: " ", pinned: true } })).body.result!.sessionId as string;
+		await rpc(running.url, TOKENS.alice, "session.prompt", { sessionId: blank, input: "Hello" });
+		expect((await listed(blank))?.metadata).toMatchObject({ title: "Hello", pinned: true });
+		const long = (await rpc(running.url, TOKENS.alice, "session.create")).body.result!.sessionId as string;
+		await rpc(running.url, TOKENS.alice, "session.prompt", { sessionId: long, input: "x".repeat(80) });
+		const title = (await listed(long))?.metadata?.title ?? "";
+		expect([...title]).toHaveLength(60);
+		expect(title.endsWith("…")).toBe(true);
+	});
+});
+
 describe("prompting", () => {
 	it("answers a JSON prompt with the final text", async () => {
 		running = await startTestAgent();

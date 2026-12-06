@@ -14,6 +14,8 @@ export type SessionState = {
 	archived?: boolean;
 	/** The last input. Absent in older sessions, which fall back to `createdAt`. */
 	lastActiveAt?: number;
+	/** Anything has been sent to it: a session without it is listed `empty`. */
+	started?: boolean;
 	metadata?: JsonObject;
 	/** The agent grant tool calls run under. Safe to store: an id is useless without this runtime's credentials. */
 	grantId?: string;

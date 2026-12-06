@@ -60,11 +60,13 @@ The reference for calling an agent-pi harness: its HTTP endpoints, JSON-RPC meth
 
 Session IDs are `<pool>.<replica>.<n>`. A session belongs to its tenant and person, and anyone else's answers `404`, as an unknown or closed one does.
 
+A session with no title, or a blank one, takes `metadata.title` from the first message sent to it: the first non-blank line of its text, trimmed, at most 60 characters with "…". A message of pictures only sets none, and a title given at create or by `session.update` stays.
+
 | Method | Params | Result |
 | --- | --- | --- |
 | `agents.list` | | `{agents: [{name}]}`, this harness's agent |
-| `session.create` | `profile?`, `metadata?` | `{sessionId, profile, createdAt, origin, capabilities}` |
-| `session.list` | `archived?`, `limit?` (1 to 200), `cursor?` | `{sessions, nextCursor?}`, most recently active first, each with `lastActiveAt`, `busy`, `origin`, `capabilities`, and `archived` when set. Without `limit`, every session |
+| `session.create` | `profile?`, `metadata?` | `{sessionId, profile, createdAt, origin, capabilities, empty: true}` |
+| `session.list` | `archived?`, `limit?` (1 to 200), `cursor?` | `{sessions, nextCursor?}`, most recently active first, each with `lastActiveAt`, `busy`, `origin`, `capabilities`, `archived` when set, and `empty: true` while nothing has been sent to it. Without `limit`, every session |
 | `session.get` | | `{sessionId, profile, busy, parked, activeTools, usage, subagents, tasks, taskUsage}` |
 | `session.messages` | `limit?` (1 to 200, default 50), `cursor?` | `{messages, nextCursor?}`, oldest first, newest page first. Lines are `user`, `assistant`, `tool` (no result), `task` and `compaction`. Readable while archived |
 | `session.tool` | `callId` | `{request?, response?}`: one recorded tool call and its result, for the session's owner |
