@@ -49,12 +49,12 @@ The reference for calling an agent-pi harness: its HTTP endpoints, JSON-RPC meth
   "contract": 0, "harness": "pi", "harness_version": "0.2.0",
   "pool": "assistant", "agent": "assistant", "bundle": "assistant@2026-11-02",
   "profiles": ["chat", "voice"],
-  "capabilities": ["steer", "interrupt", "voice", "retry", "background_tasks", "durable_runs"],
+  "capabilities": ["steer", "interrupt", "voice", "retry", "background_tasks", "images", "durable_runs"],
   "builtin_tools": [], "methods": []
 }
 ```
 
-`capabilities` says which methods and events below this harness supports, and `methods` names a plugin's extra methods.
+`capabilities` says which methods and events below this harness supports, and `methods` names a plugin's extra methods. `images` says prompts may carry `{type: "image", data, mimeType}` parts: every model entry is built to read images, so a deployment whose model can't must not send them.
 
 ## Methods
 

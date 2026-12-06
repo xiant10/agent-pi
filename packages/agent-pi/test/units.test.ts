@@ -9,6 +9,7 @@ import { ToolStateDoc } from "../src/agent/docs.ts";
 import type { Principal } from "../src/auth/authenticator.ts";
 import { CredentialStore } from "../src/auth/credentials.ts";
 import { loadConfig } from "../src/config.ts";
+import { capabilitiesOf } from "../src/runtime.ts";
 import { SpeechSegmenter, speakable } from "../src/events/speech.ts";
 import { discoverSkills, parseFrontmatter, readSkillFile } from "../src/skills/skills.ts";
 import { activateSkill, activateTools, refreshSkills } from "../src/tools/activation.ts";
@@ -183,5 +184,12 @@ describe("loadConfig", () => {
 
 		writeFileSync(join(dir, "bad.json"), JSON.stringify({ ...base, profiles: { voice: { model: "nope" } } }));
 		expect(() => loadConfig(join(dir, "bad.json"))).toThrow(/unknown model "nope"/);
+	});
+});
+
+describe("capabilitiesOf", () => {
+	it("says prompts may carry images, as every model entry reads them", () => {
+		expect(capabilitiesOf("memory", [])).toContain("images");
+		expect(capabilitiesOf("sqlite", [])).toEqual(["steer", "interrupt", "voice", "retry", "background_tasks", "images", "durable_runs"]);
 	});
 });
