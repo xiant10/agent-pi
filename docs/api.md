@@ -77,9 +77,8 @@ A session with no title, or a blank one, takes `metadata.title` from the first m
 | `session.cancel` | `tasks?` | `{aborted: true}`. With `tasks`, also ends background tasks |
 | `session.retry` | | `{retried}`: runs tasks parked after repeated crashes again |
 | `session.close` | | `{closed: true}` |
-| `skills.list` | | The caller's tenant's skills, with `flow`, and `source` for a tenant's own |
+| `skills.list` | | The caller's tenant's skills, with `source` for a tenant's own |
 | `skills.get` | `skill` | One skill as the tenant sees it, with `body`, `keywords` and its file names |
-| `skills.checkFlow` | `skill`, `flow`, `tools?` | `{flow, tools}`: checks a tenant's workflow as the harness reads it, saving nothing |
 | `skills.tools` | | `{tools: [{name, server, tool, description}]}`: the tools the tenant can give a skill |
 | Plugin methods | As the plugin defines | As the plugin returns |
 

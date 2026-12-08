@@ -185,8 +185,7 @@ Methods:
 | `session.cancel` | `{ tasks? }` | `{ aborted: true }` |
 | `session.retry` | `{}` | `{ retried }` |
 | `session.close` | `{}` | `{ closed: true }` |
-| `skills.list` | `{}` | `{ skills: [{ name, description, tools, flow?, source? }] }`, as the caller's tenant sees them |
-| `skills.checkFlow` | `{ skill, flow, tools? }` | `{ flow, tools }`; saves nothing |
+| `skills.list` | `{}` | `{ skills: [{ name, description, tools, source? }] }`, as the caller's tenant sees them |
 
 `note` is for the model on that turn and stays out of `session.messages`. A voice client on a chat session uses it to say the reply is spoken, and what was heard of a reply that was cut off.
 
@@ -268,7 +267,10 @@ Solution: register all tools; send few.
    (`app.tools.skills`); when a server connects late or re-lists its tools, matching tools that are new to a loaded
    skill are activated before the next user input is answered. Tools the skill already had are not re-added, so an
    eviction holds until `load_skill` is called again. Once all of a skill's tools are evicted, the session forgets the
-   skill.
+   skill. A skill has no workflow: skills once carried a `flow.json` that `load_skill` ran before the model, with
+   regular-expression extraction and direct tool calls, and its trace went out as `flow.updated`. It was removed
+   because the model makes those calls better and tenant admins shouldn't write regular expressions; a `flow.json`
+   in a skill folder, or a `flow` in a tenant skill's stored content, is ignored.
 4. **Search.** `search_tools(query)` runs BM25 over tool names and descriptions, activates the top matches, and returns
    their names and one-line descriptions. It covers tools no skill mentions.
 5. **Preload (zero round trips).** Before a prompt is submitted, the same index scores the user's input; skills
@@ -306,7 +308,7 @@ pi-durable has no hook for that, because `pi.agent.tools` is the exact offered s
 messages. So the cut happens where that set changes: session creation, preloading, `search_tools` and `load_skill` use
 a view without the tools turned off, and admitting a turn withdraws any offered tool the pinned version turns off, in
 one commit. Withdrawing changes the prompt only when the tenant's choice did. A `beforeTool` hook refuses a call that
-gets past this, such as a stale call, and the flow runner checks the same filter. See
+gets past this, such as a stale call. See
 [`t10-agent-control/docs/tenant-agents.md`](../../t10-agent-control/docs/tenant-agents.md), "In the harness".
 
 ## R7: speed and reasoning

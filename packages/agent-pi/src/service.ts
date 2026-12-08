@@ -22,8 +22,6 @@ import {
 import { assistantText } from "./agent/subagents.ts";
 import { SessionDoc, type SessionState, ToolStateDoc } from "./agent/docs.ts";
 import { TasksDoc, taskUsage, tokensSpent } from "./agent/tasks.ts";
-import { FlowDoc, type FlowRunTrace, type SkillFlow } from "./flow/types.ts";
-import { validateSkillFlow } from "./flow/engine.ts";
 import { pinnedTools, preloadTools, type Profile } from "./agent/profiles.ts";
 import { parkedTasks } from "./agent/parked.ts";
 import { ownerKey, type Principal } from "./auth/authenticator.ts";
@@ -41,7 +39,7 @@ import type { AgentPlugin, SessionContext } from "./plugins/types.ts";
 import type { RunTracker } from "./runs.ts";
 import type { SessionChanges, SessionInfo, SessionPage, SessionStore } from "./sessions.ts";
 import { type Skill, skillFiles } from "./skills/skills.ts";
-import { customSkill, overrideFlow, type SkillsFor, type TenantSkillContent, type TurnPins } from "./skills/tenant.ts";
+import type { SkillsFor, TurnPins } from "./skills/tenant.ts";
 import { activateTools, refreshSkills } from "./tools/activation.ts";
 import { addSpent, type Spent, type TranscriptMessage, transcriptOf, withNote } from "./transcript.ts";
 import type { CatalogEntry, CatalogView, ToolCatalog } from "./tools/catalog.ts";
@@ -153,8 +151,6 @@ export type SessionDetails = SessionInfo & {
 	readonly subagents: readonly string[];
 	/** This session's background tasks. */
 	readonly tasks: readonly SessionTask[];
-	/** Latest deterministic or guided skill flow execution trace for this session. */
-	readonly flow?: FlowRunTrace;
 	/** What background tasks spent. It is not in `usage`, unlike a foreground child's: add the two for the session's total. */
 	readonly taskUsage: Usage;
 };
@@ -220,23 +216,6 @@ export class AgentService {
 		const allowed = this.#deps.toolAllowed ?? (() => true);
 		const view = (await this.#deps.toolsFor?.(principal.tenantId)) ?? this.#deps.catalog;
 		return view.entries().filter((entry) => allowed(entry, principal.tenantId));
-	}
-
-	/**
-	 * Check a workflow as the harness will when the tenant's published version is read, and save nothing: tenant skills
-	 * are published at `t10-agent-control`. A built-in skill's name checks an override; any other a custom skill.
-	 */
-	checkFlow(name: string, flow: SkillFlow, custom: TenantSkillContent = {}): { readonly flow: SkillFlow; readonly tools: readonly string[] } {
-		try {
-			const builtin = this.#deps.skills.find((skill) => skill.name === name);
-			const checked =
-				builtin === undefined
-					? customSkill(name, { description: name, ...custom, flow }).flow!
-					: overrideFlow(builtin, flow);
-			return { flow: checked, tools: validateSkillFlow(checked).tools };
-		} catch (error) {
-			throw invalidParams(error instanceof Error ? error.message : String(error));
-		}
 	}
 
 	async createSession(
@@ -387,12 +366,11 @@ export class AgentService {
 	async getSession(principal: Principal, sessionId: string, context: Context): Promise<SessionDetails> {
 		const { store } = this.#deps;
 		const { conversation, session } = await store.readable(principal, sessionId, context);
-		const [agent, live, usage, tasks, flowDoc] = await Promise.all([
+		const [agent, live, usage, tasks] = await Promise.all([
 			this.#deps.harness.snapshot(AgentDoc, conversation.id, context),
 			this.#deps.harness.snapshot(LiveDoc, conversation.id, context),
 			this.#deps.harness.snapshot(UsageDoc, conversation.id, context),
 			this.#deps.harness.snapshot(TasksDoc, conversation.id, context),
-			this.#deps.harness.snapshot(FlowDoc, conversation.id, context),
 		]);
 		const spent = await taskUsage(this.#deps.harness, tasks ?? { tasks: [] }, context);
 		return {
@@ -412,7 +390,6 @@ export class AgentService {
 				activeAt: task.activeAt,
 				...(spent.byTask.has(task.id) ? { usage: spent.byTask.get(task.id)! } : {}),
 			})),
-			...(flowDoc?.latest === undefined ? {} : { flow: flowDoc.latest }),
 			taskUsage: spent.total,
 		};
 	}
@@ -552,7 +529,7 @@ export class AgentService {
 		context: Context,
 	): Promise<Admitted> {
 		const { requestId } = options;
-		// This turn's skills, before plugins run: the flow runner, the index and load_skill all read this pin.
+		// This turn's skills, before plugins run: the index and load_skill read this pin.
 		// A skill editor's test conversation names the skill whose draft it tries; the author is always its owner.
 		const skillDraft = session.metadata?.skillDraft;
 		// The tenant's customization is pinned with the skills, so the whole turn, and any child it starts, sees one version.
@@ -812,12 +789,10 @@ export class AgentService {
 		// A hub can only watch a document that exists, and this one may not until the first task.
 		if (
 			!child &&
-			((await this.#deps.harness.snapshot(TasksDoc, conversation.id, context)) === undefined ||
-				(await this.#deps.harness.snapshot(FlowDoc, conversation.id, context)) === undefined)
+			(await this.#deps.harness.snapshot(TasksDoc, conversation.id, context)) === undefined
 		) {
 			await conversation.commit(async (tx) => {
 				await tx.doc(TasksDoc, conversation.id);
-				await tx.doc(FlowDoc, conversation.id);
 			}, context);
 		}
 		const profile = this.#profile(session.profile);

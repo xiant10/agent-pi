@@ -7,27 +7,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticator.ts";
 import type { GrantsConfig } from "../src/auth/grants.ts";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { applyTenantSkills, readSkillFile, type Skill, type SkillFlow, type TenantSkillRecord, TenantSkills, TurnPins } from "../src/index.ts";
+import { applyTenantSkills, readSkillFile, type Skill, type TenantSkillRecord, TenantSkills, TurnPins } from "../src/index.ts";
 import { ControlCopies } from "../src/util/control-copy.ts";
 import { fauxAssistantMessage, fauxText, fauxToolCall, rpc, rpcStream, startTestAgent, type TestAgent } from "../src/testing.ts";
-
-const flow = (title: string, tool?: string): SkillFlow => ({
-	id: "ignored",
-	title,
-	mode: "guided",
-	nodes: [
-		{ id: "start", kind: "start", label: "Start" },
-		...(tool === undefined ? [] : [{ id: "call", kind: "tool" as const, label: "Call", call: { tool } }]),
-		{ id: "reply", kind: "llm_reply", label: "Reply" },
-	],
-	edges:
-		tool === undefined
-			? [{ id: "e1", source: "start", target: "reply" }]
-			: [
-					{ id: "e1", source: "start", target: "call" },
-					{ id: "e2", source: "call", target: "reply" },
-				],
-});
 
 const weather: Skill = {
 	name: "weather",
@@ -35,16 +17,29 @@ const weather: Skill = {
 	tools: ["crm:get_forecast"],
 	keywords: [],
 	body: "Built-in weather instructions.",
-	flow: { ...flow("Weather"), id: "weather" },
 };
 
-const override = (title: string, tool?: string, version = 1): TenantSkillRecord => ({
-	name: "weather",
-	kind: "override",
+/** A tenant skill whose description marks which version a reader got. */
+const notes = (title: string, version = 1): TenantSkillRecord => ({
+	name: "acme-notes",
+	kind: "custom",
 	version,
 	digest: `sha256:${version}`,
-	content: { flow: flow(title, tool) },
+	content: { description: title, body: "Acme's notes." },
 });
+
+/** The description of the `acme-notes` skill a view holds, which says which version it is. */
+const notesTitle = (view: readonly Skill[]) => view.find((s) => s.name === "acme-notes")?.description;
+
+/** An override of a built-in skill's workflow, as control stored them before workflows and overrides were removed. */
+const oldOverride = (): TenantSkillRecord =>
+	({
+		name: "weather",
+		kind: "override",
+		version: 1,
+		digest: "sha256:o",
+		content: { flow: { id: "weather", title: "Acme weather", mode: "guided", nodes: [], edges: [] } },
+	}) as unknown as TenantSkillRecord;
 
 const vip: TenantSkillRecord = {
 	name: "vip-intake",
@@ -61,16 +56,25 @@ const vip: TenantSkillRecord = {
 };
 
 describe("applyTenantSkills", () => {
-	it("applies an override and adds a custom skill, leaving the built-in untouched", () => {
-		const view = applyTenantSkills([weather], [override("Acme weather", "crm_get_forecast"), vip]);
+	it("adds a custom skill, leaving the built-in untouched", () => {
+		const view = applyTenantSkills([weather], [vip]);
 		expect(view.map((s) => s.name)).toEqual(["vip-intake", "weather"]);
-		const changed = view.find((s) => s.name === "weather")!;
-		expect(changed.flow?.title).toBe("Acme weather");
-		expect(changed.flow?.id).toBe("weather");
-		expect(changed.body).toBe(weather.body);
-		expect(changed.source).toEqual({ kind: "override", version: 1, digest: "sha256:1" });
-		expect(weather.flow?.title).toBe("Weather");
-		expect(view.find((s) => s.name === "vip-intake")?.flow?.mode).toBe("guided");
+		expect(view.find((s) => s.name === "weather")).toBe(weather);
+		expect(view.find((s) => s.name === "vip-intake")?.source).toEqual({ kind: "custom", version: 1, digest: "sha256:v" });
+	});
+
+	it("ignores an override, keeping the built-in skill as shipped", () => {
+		const skipped: string[] = [];
+		const view = applyTenantSkills([weather], [oldOverride()], (record, reason) => skipped.push(`${record.name}: ${reason}`));
+		expect(view).toEqual([weather]);
+		expect(skipped).toEqual(['weather: a "override" skill isn\'t one this agent uses']);
+	});
+
+	it("ignores a flow a version was stored with: the skill loads without it", () => {
+		const stored = { ...vip, content: { ...vip.content, flow: { id: "x", title: "Old flow", mode: "deterministic", nodes: [{ id: "start", kind: "start" }], edges: [] } } } as unknown as TenantSkillRecord;
+		const skill = applyTenantSkills([weather], [stored]).find((s) => s.name === "vip-intake")!;
+		expect(skill.body).toBe("Ask for the VIP account number first.");
+		expect(skill).not.toHaveProperty("flow");
 	});
 
 	it("skips what fails its checks, keeping the built-in", () => {
@@ -78,16 +82,13 @@ describe("applyTenantSkills", () => {
 		const view = applyTenantSkills(
 			[weather],
 			[
-				override("Calls anything", "delete_everything"),
 				{ ...vip, name: "weather" },
-				{ ...override("No such skill"), name: "missing" },
-				{ ...vip, name: "vip-bad", content: { ...vip.content, flow: flow("Bad", "delete_everything") } },
-				{ ...vip, name: "vip-regex", content: { ...vip.content, flow: { ...flow("Regex"), nodes: [{ id: "start", kind: "extract", label: "x", extract: { q: { pattern: "a".repeat(201) } } }], edges: [] } } },
+				{ ...vip, name: "vip-nameless", content: { ...vip.content, description: "" } },
 			],
 			(record, reason) => skipped.push(`${record.name}: ${reason}`),
 		);
 		expect(view).toEqual([weather]);
-		expect(skipped).toHaveLength(5);
+		expect(skipped).toHaveLength(2);
 	});
 
 	it("serves a custom skill's reference files by exact path only", () => {
@@ -107,11 +108,11 @@ describe("TurnPins", () => {
 		const pins = new TurnPins(async () => current, { max: 2 });
 		const a = 1 as ConversationId;
 		expect(await pins.start(a, "acme")).toEqual([weather]);
-		current = applyTenantSkills([weather], [override("Acme weather v2")]);
+		current = applyTenantSkills([weather], [notes("Acme notes v2")]);
 		expect(await pins.of(a, "acme")).toEqual([weather]);
 		expect(await pins.of(9 as ConversationId, "acme", a)).toEqual([weather]);
 		expect(await pins.of(9 as ConversationId, "acme")).toBe(current);
-		expect((await pins.start(a, "acme"))[0]?.flow?.title).toBe("Acme weather v2");
+		expect(notesTitle(await pins.start(a, "acme"))).toBe("Acme notes v2");
 		// Only the newest conversations are held; a forgotten one reads the current skills.
 		current = [weather];
 		await pins.start(2 as ConversationId, "acme");
@@ -140,17 +141,17 @@ describe("TenantSkills", () => {
 
 	it("caches for freshMs, revalidates by ETag, adopts a publish and rides out an outage", async () => {
 		let now = 1_000_000;
-		const answers: Record<string, TenantSkillRecord[]> = { acme: [override("Acme weather")] };
+		const answers: Record<string, TenantSkillRecord[]> = { acme: [notes("Acme notes")] };
 		const fake = control(answers);
 		const source = new TenantSkills([weather], { url: "http://control/", token: async () => "service-token", fetch: fake.fetch, now: () => now });
 
 		expect(await source.forTenant(undefined)).toEqual([weather]);
 		expect(fake.calls).toHaveLength(0);
 		const [first, second] = await Promise.all([source.forTenant("acme"), source.forTenant("acme")]);
-		expect(first[0]?.flow?.title).toBe("Acme weather");
+		expect(notesTitle(first)).toBe("Acme notes");
 		expect(second).toBe(first);
 		expect(fake.calls).toHaveLength(1);
-		expect((await source.forTenant("globex"))[0]).toBe(weather);
+		expect(await source.forTenant("globex")).toEqual([weather]);
 
 		now += 5_000;
 		await source.forTenant("acme");
@@ -160,46 +161,46 @@ describe("TenantSkills", () => {
 		expect(await source.forTenant("acme")).toBe(first);
 		expect(fake.calls.at(-1)?.etag).not.toBeNull();
 
-		answers.acme = [override("Acme weather v2", undefined, 2)];
+		answers.acme = [notes("Acme notes v2", 2)];
 		now += 10_000;
-		expect((await source.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather v2");
+		expect(notesTitle(await source.forTenant("acme"))).toBe("Acme notes v2");
 
 		fake.setDown(true);
 		now += 10_000;
-		expect((await source.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather v2");
+		expect(notesTitle(await source.forTenant("acme"))).toBe("Acme notes v2");
 		const calls = fake.calls.length;
-		expect((await source.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather v2");
+		expect(notesTitle(await source.forTenant("acme"))).toBe("Acme notes v2");
 		expect(fake.calls).toHaveLength(calls);
 
 		// The last good answer stands in with no time limit: an older copy of the tenant's choice beats the built-in.
 		now += 3_600_000;
-		expect((await source.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather v2");
+		expect(notesTitle(await source.forTenant("acme"))).toBe("Acme notes v2");
 		// A tenant control never answered for gets the built-in skills.
 		expect(await source.forTenant("initech")).toEqual([weather]);
 	});
 
 	it("starts from the copy on disk after a restart while control is down", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "control-copy-"));
-		const answers: Record<string, TenantSkillRecord[]> = { acme: [override("Acme weather")] };
+		const answers: Record<string, TenantSkillRecord[]> = { acme: [notes("Acme notes")] };
 		const fake = control(answers);
 		const options = { url: "http://control/", token: async () => "service-token", fetch: fake.fetch };
 		const before = new TenantSkills([weather], { ...options, copies: new ControlCopies(dir, "skills") });
-		expect((await before.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather");
+		expect(notesTitle(await before.forTenant("acme"))).toBe("Acme notes");
 
 		fake.setDown(true);
 		const after = new TenantSkills([weather], { ...options, copies: new ControlCopies(dir, "skills") });
-		expect((await after.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather");
+		expect(notesTitle(await after.forTenant("acme"))).toBe("Acme notes");
 		expect(await after.forTenant("globex")).toEqual([weather]);
 
 		// Back up, the first check is conditional on the saved copy, so nothing changed costs a 304.
 		fake.setDown(false);
 		const again = new TenantSkills([weather], { ...options, copies: new ControlCopies(dir, "skills") });
-		expect((await again.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather");
+		expect(notesTitle(await again.forTenant("acme"))).toBe("Acme notes");
 		expect(fake.calls.at(-1)?.etag).not.toBeNull();
 	});
 
 	it("rereads a tenant the change feed names, before its cache would turn over", async () => {
-		const answers: Record<string, TenantSkillRecord[]> = { acme: [override("Acme weather")] };
+		const answers: Record<string, TenantSkillRecord[]> = { acme: [notes("Acme notes")] };
 		const fake = control(answers);
 		let feed: { cursor: number; tenants: string[] }[] = [];
 		const feedCalls: string[] = [];
@@ -215,12 +216,12 @@ describe("TenantSkills", () => {
 			return Response.json(next);
 		}) as typeof globalThis.fetch;
 		const source = new TenantSkills([weather], { url: "http://control", token: async () => "service-token", fetch, freshMs: 60_000 });
-		expect((await source.forTenant("acme"))[0]?.flow?.title).toBe("Acme weather");
+		expect(notesTitle(await source.forTenant("acme"))).toBe("Acme notes");
 		feed = [{ cursor: 7, tenants: [] }, { cursor: 8, tenants: ["acme"] }];
-		answers.acme = [override("Acme weather v2", undefined, 2)];
+		answers.acme = [notes("Acme notes v2", 2)];
 		const stop = new AbortController();
 		const watching = source.watch(stop.signal, 10);
-		await expect.poll(async () => (await source.forTenant("acme"))[0]?.flow?.title, { timeout: 3_000 }).toBe("Acme weather v2");
+		await expect.poll(async () => notesTitle(await source.forTenant("acme")), { timeout: 3_000 }).toBe("Acme notes v2");
 		stop.abort();
 		await watching;
 		expect(feedCalls[0]).toBe("");
@@ -239,7 +240,7 @@ describe("tenant skills in a running agent", () => {
 	});
 
 	it("shows each tenant only its own skills, in skills.list, the prompt's index and load_skill", async () => {
-		const answers: Record<string, TenantSkillRecord[]> = { ten_acme: [override("Acme weather"), vip] };
+		const answers: Record<string, TenantSkillRecord[]> = { ten_acme: [oldOverride(), notes("Acme notes"), vip] };
 		const reads: string[] = [];
 		const changes: string[] = [];
 		let cursor = 0;
@@ -291,19 +292,24 @@ describe("tenant skills in a running agent", () => {
 			authenticator: { authenticate: async ({ headers }) => principals[String(headers.authorization).slice("Bearer ".length)]! },
 		});
 
-		const list = async (token: string) => (await rpc(running!.url, token, "skills.list")).body.result!.skills as { name: string; flow?: SkillFlow; source?: unknown }[];
+		const list = async (token: string) =>
+			(await rpc(running!.url, token, "skills.list")).body.result!.skills as { name: string; description: string; source?: unknown }[];
 		const acme = await list("acme");
-		expect(acme.map((s) => s.name)).toEqual(["vip-intake", "weather"]);
-		expect(acme[1]?.flow?.title).toBe("Acme weather");
-		expect(acme[1]?.source).toMatchObject({ kind: "override", version: 1 });
+		// The override is ignored: weather is the built-in, and nothing listed carries a workflow.
+		expect(acme.map((s) => s.name)).toEqual(["acme-notes", "vip-intake", "weather"]);
+		expect(acme[0]?.description).toBe("Acme notes");
+		expect(acme[2]).not.toHaveProperty("source");
+		for (const skill of acme) expect(skill).not.toHaveProperty("flow");
 		const globex = await list("globex");
 		expect(globex.map((s) => s.name)).toEqual(["weather"]);
-		expect(globex[0]?.flow?.title).toBe("Weather");
 
 		// What an editor reads: one skill as the tenant sees it, and the tools it can pick from.
 		const got = await rpc(running.url, "acme", "skills.get", { skill: "vip-intake" });
 		expect(got.body.result?.skill).toMatchObject({ name: "vip-intake", body: "Ask for the VIP account number first.", files: ["refs/tiers.md"], source: { kind: "custom" } });
-		expect((await rpc(running.url, "acme", "skills.get", { skill: "weather" })).body.result?.skill).toMatchObject({ body: weather.body, files: [], source: { kind: "override" } });
+		const builtin = (await rpc(running.url, "acme", "skills.get", { skill: "weather" })).body.result?.skill;
+		expect(builtin).toMatchObject({ body: weather.body, files: [] });
+		expect(builtin).not.toHaveProperty("source");
+		expect(builtin).not.toHaveProperty("flow");
 		expect((await rpc(running.url, "globex", "skills.get", { skill: "vip-intake" })).status).toBe(404);
 		expect(Array.isArray((await rpc(running.url, "acme", "skills.tools")).body.result?.tools)).toBe(true);
 
@@ -349,10 +355,10 @@ describe("tenant skills in a running agent", () => {
 		expect(draftReads).toContain("bob/vip-intake");
 
 		// A publish reaches the next turn through the change feed, well inside the 10-second cache.
-		answers.ten_acme = [override("Acme weather v2", undefined, 2), vip];
+		answers.ten_acme = [notes("Acme notes v2", 2), vip];
 		changes.push("ten_acme");
 		const started = Date.now();
-		await expect.poll(async () => (await list("acme"))[1]?.flow?.title, { timeout: 5_000, interval: 100 }).toBe("Acme weather v2");
+		await expect.poll(async () => (await list("acme"))[0]?.description, { timeout: 5_000, interval: 100 }).toBe("Acme notes v2");
 		expect(Date.now() - started).toBeLessThan(5_000);
 	});
 });

@@ -41,7 +41,6 @@ export const CORE_METHODS = [
 	"session.retry",
 	"session.close",
 	"skills.list",
-	"skills.checkFlow",
 	"skills.get",
 	"skills.tools",
 ] as const;
@@ -216,7 +215,6 @@ async function dispatch(
 						name: skill.name,
 						description: skill.description,
 						tools: skill.tools,
-						...(skill.flow === undefined ? {} : { flow: skill.flow }),
 						...(skill.source === undefined ? {} : { source: skill.source }),
 					})),
 				},
@@ -233,7 +231,6 @@ async function dispatch(
 						keywords: skill.keywords,
 						body: skill.body,
 						files: skill.fileNames,
-						...(skill.flow === undefined ? {} : { flow: skill.flow }),
 						...(skill.source === undefined ? {} : { source: skill.source }),
 					},
 				},
@@ -250,16 +247,6 @@ async function dispatch(
 					}),
 				},
 			};
-		case "skills.checkFlow": {
-			// Saves nothing: a tenant admin publishes at t10-agent-control, and this says first what the harness will refuse.
-			if (typeof params.skill !== "string" || params.skill.length === 0) throw invalidParams("skill must be a non-empty string");
-			if (typeof params.flow !== "object" || params.flow === null || Array.isArray(params.flow)) {
-				throw invalidParams("flow must be an object");
-			}
-			const tools = Array.isArray(params.tools) ? params.tools.filter((tool): tool is string => typeof tool === "string") : undefined;
-			const checked = service.checkFlow(params.skill, params.flow as never, tools === undefined ? {} : { tools });
-			return { result: { skill: params.skill, ...checked } };
-		}
 		default: {
 			const method = service.pluginMethod(request.method);
 			if (method === undefined) throw new AppError("method_not_found", 404, RPC.methodNotFound, `unknown method ${request.method}`);

@@ -16,8 +16,7 @@ import {
 	type Storage,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { toLlmContent } from "@earendil-works/pi-mcp";
-import { coreExtension, instructionsExtension, TURNED_OFF } from "./agent/core-extension.ts";
+import { coreExtension, instructionsExtension } from "./agent/core-extension.ts";
 import { acknowledgementLimits, createConfiguredModels } from "./agent/models.ts";
 import type { Profile } from "./agent/profiles.ts";
 import { ChildSlots, SUBAGENT_PARAMETERS, SUBAGENT_SERVER, type Subagent, subagentToolName } from "./agent/subagents.ts";
@@ -255,46 +254,6 @@ export async function startAgent(config: AppConfig, options: StartOptions = {}):
 			stopping: () => closing || failed,
 			...(configs === undefined ? {} : { toolFilter }),
 			...(grants === undefined ? {} : { grants }),
-			callCatalogTool: async (api, toolContext, toolName, toolArgs) => {
-				const session = await readSession(api, api.conversationId, toolContext);
-				const view = await toolsFor(session?.tenantId);
-				const entry = view.get(toolName) ?? view.match([`*:${toolName}`, toolName]).map((n) => view.get(n)).find((e) => e !== undefined);
-				if (entry === undefined) {
-					return { output: `Tool ${toolName} not found`, isError: true };
-				}
-				if (!mcp.allowsTenant(entry, session?.tenantId)) {
-					return { output: "This tool isn't available to this tenant.", isError: true };
-				}
-				const on = await toolFilter(api.conversationId, session);
-				if (on !== undefined && !on(entry)) return { output: TURNED_OFF, isError: true };
-				const caller =
-					grants === undefined
-						? undefined
-						: {
-								key: async () => (await grants.grantOf(api.conversationId))?.grantId,
-								token: () => grants.token(api.conversationId),
-						  };
-				try {
-					const tenantTools = connectors?.known(session?.tenantId);
-					const connectorId = catalog.get(entry.name) === undefined ? tenantTools?.connectors.get(entry.server) : undefined;
-					const result =
-						connectorId === undefined
-							? await mcp.callTool(entry, toolArgs, caller, toolContext.abortSignal)
-							: await mcp.callConnector(
-									`${config.tenantConnectors!.gatewayUrl.replace(/\/+$/, "")}/mcp/connector/${encodeURIComponent(connectorId)}`,
-									connectorId,
-									entry,
-									toolArgs,
-									caller,
-									toolContext.abortSignal,
-								);
-					const blocks = toLlmContent(result);
-					const text = blocks.map((b) => ("text" in b ? b.text : "")).join("\n");
-					return { output: text, isError: result.isError === true };
-				} catch (error) {
-					return { output: error instanceof Error ? error.message : String(error), isError: true };
-				}
-			},
 		}),
 	);
 	registry.install(

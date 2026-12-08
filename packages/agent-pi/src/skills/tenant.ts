@@ -1,20 +1,19 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { synthesizeSkillFlow, validateSkillFlow } from "../flow/engine.ts";
-import type { SkillFlow } from "../flow/types.ts";
 import { skillOn, type TenantConfig } from "../tenant-config.ts";
 import { ControlCopies } from "../util/control-copy.ts";
 import { SILENT_LOGGER, type Logger } from "../util/log.ts";
-import { type Skill, toolAllowedBySkill } from "./skills.ts";
+import type { Skill } from "./skills.ts";
 
 /**
  * Tenant skills, read from `t10-agent-control` when a turn needs them rather than copied into this process: a tenant's
- * overrides of a built-in skill's workflow, and skills of its own. See t10-agent-control's `docs/tenant-skills.md`.
+ * own skills. See t10-agent-control's `docs/tenant-skills.md`.
  */
 
 /** One published skill, as `GET /v1/runtime/skills` returns it. */
 export type TenantSkillRecord = {
 	readonly name: string;
-	readonly kind: "override" | "custom";
+	/** Only `custom` is a skill this harness uses; any other kind, such as a removed `override`, is skipped. */
+	readonly kind: string;
 	readonly version: number;
 	readonly digest: string;
 	readonly content: TenantSkillContent;
@@ -25,7 +24,6 @@ export type TenantSkillContent = {
 	readonly body?: string;
 	readonly tools?: readonly string[];
 	readonly keywords?: readonly string[];
-	readonly flow?: SkillFlow;
 	/** Reference files by relative path, for a custom skill. */
 	readonly files?: Readonly<Record<string, string>>;
 };
@@ -36,40 +34,15 @@ export type SkillsFor = (tenantId: string | undefined) => Promise<readonly Skill
 /** A tenant's skills with one author's draft of one skill in place, for that author's test conversation. */
 export type DraftSkills = (tenantId: string | undefined, author: string, name: string) => Promise<readonly Skill[]>;
 
-/** Longest pattern a flow's extract step may run, as control also checks: it runs in this shared process. */
-const MAX_PATTERN = 200;
 /** A reference file's path, as control checks it: relative, with no part starting with a dot. */
 const FILE_PATH = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
 
-/** Check an override's flow against the built-in skill it changes. Its tools must be the built-in's. */
-export function overrideFlow(base: Skill, flow: SkillFlow): SkillFlow {
-	const { tools, flow: valid } = validateSkillFlow({ ...flow, id: base.name });
-	for (const tool of tools) {
-		if (!toolAllowedBySkill(tool, base.tools)) {
-			throw new Error(`skill ${base.name}: tool "${tool}" isn't one of the skill's tools (${base.tools.join(", ") || "none"})`);
-		}
-	}
-	checkPatterns(valid);
-	return valid;
-}
-
-/** Build a tenant's own skill. Its flow may only call tools the skill lists. */
+/** Build a tenant's own skill. A `flow` left in content stored before workflows were removed is ignored. */
 export function customSkill(name: string, content: TenantSkillContent, source?: Skill["source"]): Skill {
 	const description = content.description ?? "";
 	if (description.length === 0) throw new Error(`skill ${name}: needs a description`);
 	const tools = [...(content.tools ?? [])];
 	const body = content.body ?? "";
-	let flow: SkillFlow;
-	if (content.flow === undefined) {
-		flow = synthesizeSkillFlow({ name, description, tools, body });
-	} else {
-		const checked = validateSkillFlow({ ...content.flow, id: name });
-		for (const tool of checked.tools) {
-			if (!toolAllowedBySkill(tool, tools)) throw new Error(`skill ${name}: tool "${tool}" isn't in the skill's tools (${tools.join(", ") || "none"})`);
-		}
-		checkPatterns(checked.flow);
-		flow = checked.flow;
-	}
 	const files = new Map<string, string>();
 	for (const [path, text] of Object.entries(content.files ?? {})) {
 		if (!FILE_PATH.test(path) || typeof text !== "string") throw new Error(`skill ${name}: ${JSON.stringify(path)} isn't a reference file path`);
@@ -81,20 +54,9 @@ export function customSkill(name: string, content: TenantSkillContent, source?: 
 		tools,
 		keywords: [...(content.keywords ?? [])],
 		body,
-		flow,
 		...(files.size === 0 ? {} : { files }),
 		...(source === undefined ? {} : { source }),
 	};
-}
-
-function checkPatterns(flow: SkillFlow): void {
-	for (const node of flow.nodes) {
-		for (const [field, extract] of Object.entries(node.extract ?? {})) {
-			if (extract.pattern !== undefined && extract.pattern.length > MAX_PATTERN) {
-				throw new Error(`step ${node.id}: the pattern for ${field} is longer than ${MAX_PATTERN} characters`);
-			}
-		}
-	}
 }
 
 /**
@@ -109,17 +71,10 @@ export function applyTenantSkills(
 	const byName = new Map(base.map((skill) => [skill.name, skill]));
 	const out = new Map(byName);
 	for (const record of records) {
-		const source = { kind: record.kind, version: record.version, digest: record.digest };
 		try {
-			const builtin = byName.get(record.name);
-			if (record.kind === "override") {
-				if (builtin === undefined) throw new Error("there's no built-in skill of that name");
-				if (record.content.flow === undefined) throw new Error("an override needs a workflow");
-				out.set(record.name, { ...builtin, flow: overrideFlow(builtin, record.content.flow), source });
-			} else {
-				if (builtin !== undefined) throw new Error("a built-in skill has that name");
-				out.set(record.name, customSkill(record.name, record.content, source));
-			}
+			if (record.kind !== "custom") throw new Error(`a ${JSON.stringify(record.kind)} skill isn't one this agent uses`);
+			if (byName.has(record.name)) throw new Error("a built-in skill has that name");
+			out.set(record.name, customSkill(record.name, record.content, { kind: "custom", version: record.version, digest: record.digest }));
 		} catch (error) {
 			skipped(record, error instanceof Error ? error.message : String(error));
 		}
